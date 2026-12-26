@@ -31,5 +31,5 @@ cp Resources/AudioLab.icns "$BUILD/Contents/Resources/"
 "$BUILD/Contents/MacOS/AudioLab" --self-test
 mv "$BUILD" "$APP"
 echo "Installed: $APP"
-echo 'Open Smooth Studio, click Start processing, and grant System Audio Recording if macOS requests it.'
+echo 'Open Smooth Studio, click Start, and grant System Audio Recording if macOS requests it.'
 if [[ "${1:-}" != --no-open ]]; then /usr/bin/open "$APP"; fi

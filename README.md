@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/screenshot.png" alt="Smooth Studio's dark live tuner, showing the default settings and first-launch controls" width="680">
+  <img src="docs/screenshot.png" alt="Smooth Studio's dark live tuner, showing the three-way comparison, sound controls and ear tuning" width="680">
 </p>
 
 <h1 align="center">Smooth Studio</h1>
@@ -20,36 +20,40 @@ d="$(mktemp -d)" && git clone --depth 1 https://github.com/Dragons382/smooth-stu
 
 If the Mac asks for developer tools, run `xcode-select --install` and retry after the tools are installed. The installer compiles from inspectable source on your machine, runs its self-test, locally signs the app, and places it in your Applications folder (under your home directory). It never replaces an existing installation without your intervention.
 
-When Smooth Studio opens, click **Start processing**. macOS will ask for System Audio Recording permission on first use. Allow it if you want the app to work. This is separate from microphone and screen capture; Smooth Studio does not require microphone access. The OS controls consent, so some macOS versions or changed app signatures may request permission again. No security settings need to be bypassed.
+When Smooth Studio opens, click **Start**. macOS will ask for System Audio Recording permission on first use. Allow it if you want the app to work. This is separate from microphone and screen capture; Smooth Studio does not require microphone access. The OS controls consent, so some macOS versions or changed app signatures may request permission again. No security settings need to be bypassed.
 
-Optional: enable **Open at login** and **Auto-enable speakers**. Minimizing or closing the window keeps processing running; **Stop / Restore original** restores Apple's direct sound and disables auto processing. Use Command-Q to quit entirely.
+Optional: enable **Open at login** and **Turn on with the speakers**. Minimizing or closing the window keeps processing running; **Stop** restores Apple's direct sound and turns off automatic start. Use Command-Q to quit entirely.
 
 ## Listen for yourself
 
 1. Turn off your music player's own equalizer, so the effects do not stack.
-2. Keep the same system volume. Choose a recording you know well.
-3. Click **Match A/B levels**, then toggle **A/B · Hear original** to compare the active effect with the unprocessed signal. Repeat several times. The match is an approximate RMS comparison, not a standardized loudness measurement.
-4. Listen for centered vocals, small stereo details, bass texture and whether the volume stays consistent. If the effect feels too bassy or too wide, adjust the sliders.
-5. **Restore Smooth Studio** resets the default profile: Bass 15%, Vocal 119%, Stereo 114%, Microdetail 0%, Separation 0%, Vocal Bridge 100%.
+2. Play a recording you know well and press **1**, **2** or **3** to hear **Original** (untouched), **Classic** (the version 1 sound) or **Studio** (the version 2 engine). **Auto-switch** changes every four seconds so you can just listen.
+3. **Auto-switch** and the blind test match all three in loudness (ITU-R BS.1770 weighting), because louder nearly always sounds better at first. The three buttons don't: they play each sound at its real level, and Studio plays as loud as the song cleanly allows.
+4. Click **Find my golden ratio**. You compare two hidden versions at a time and pick the better one, and your choices set the sliders. It ends with six blind checks against Original and Classic and tells you honestly if the result could be chance.
+5. **Reset sound** returns to the default Studio sound. **Undo ear tuning** goes back to what you had before.
 
-Microdetail and Separation are optional experiments. They're off by default because the original listener preferred the steadier sound with them off.
-
-## What the DSP does
+## What the Studio engine does
 
 | Control | Function |
 |---|---|
-| Bass texture | Translates some sub-bass into bounded audible harmonics |
-| Vocal focus | Adjusts center-channel vocal body and articulation |
-| Stereo space | Works in the stereo-side signal, revealing existing spatial detail |
-| Microdetail | Optional, short-lived transient lift |
-| Separation | Optional, adaptive low-mid masking reduction |
-| Vocal bridge | Restores the lower presence region in the center |
+| Fullness | Bass and body, harmonics of notes too low for the speakers, and density: quiet details are held nearer the usual level of each band |
+| Warmth | Tilts the whole balance darker or brighter |
+| Voice | Lifts singers and lead instruments in the center |
+| Width | Cancels sound leaking from each speaker to the opposite ear; the center channel is untouched |
+| Smoothness | Dips harsh moments only when they stand out from the rest of the music |
+| Air | Opens the top end |
+| Song balance | Gently corrects recordings that are unusually dull, boomy or thin |
+| Low-volume fullness | Restores bass that ears lose at low volume, following the volume keys |
 
-No audio is stored, recorded to a file, transmitted, or uploaded. Processing uses public Core Audio taps and in-memory DSP. The app targets the built-in speakers only and returns to direct output for other devices, invalid routes, or timing faults. A linked digital peak guard remains active. The source is available for inspection.
+A 5 ms lookahead and a lookahead peak limiter keep peaks clean. In normal listening Studio raises quiet songs by up to 6 dB and eases very loud masters down, aiming for a quarter of a decibel of average limiting. Total added delay is about 7 ms.
+
+Measured offline at matched loudness, on two full mixes at -10 to -12 LUFS: the Classic peak limiter was active 54 to 80% of the time and the Studio limiter 6 to 7%. In normal listening Studio trades some of that margin for level, so its limiter works more often but lightly. Studio also changes dynamics on purpose: Fullness lifts quiet moments, and never pulls voices down. These are engineering measurements, not proof that you will prefer it. That is what the blind check is for.
+
+No audio is stored, recorded to a file, transmitted, or uploaded. Processing uses public Core Audio taps and in-memory DSP. The app targets the built-in speakers only and returns to direct output for other devices, invalid routes, or timing faults. The source is available for inspection: [Engine2.h](Engine2.h) is the sound, [EarTuner.h](EarTuner.h) the blind test, and [AudioLab.m](AudioLab.m) the Classic sound, audio routing and window.
 
 ## Reproducible quality benchmark
 
-The default preset was evaluated against unprocessed input on 128 deterministic synthetic mixtures with randomized tone frequencies, amplitudes and phases, two seeds, two sample rates and four categories. Reports compare the known target tones with the original after matching total digital RMS. Positive values mean intended target energy is more prominent at equal RMS; this is a digital clarity proxy, **not** a listening test, acoustic measurement, or industry-standard perceived-quality score.
+This benchmark covers the Classic sound. Its preset was evaluated against unprocessed input on 128 deterministic synthetic mixtures with randomized tone frequencies, amplitudes and phases, two seeds, two sample rates and four categories. Reports compare the known target tones with the original after matching total digital RMS. Positive values mean intended target energy is more prominent at equal RMS; this is a digital clarity proxy, **not** a listening test, acoustic measurement, or industry-standard perceived-quality score.
 
 | Category | Median matched target improvement | Positive cases |
 |---|---:|---:|
@@ -78,4 +82,4 @@ The reference CSVs are in [tests/](tests/). The installer also runs the built-in
 
 ## Project status
 
-Experimental first release. Contributions, reproducible tests, and listening reports are welcome. A source distribution license has not yet been selected; do not assume redistribution rights beyond applicable GitHub terms.
+Experimental release 2.0. Contributions, reproducible tests, and listening reports are welcome. A source distribution license has not yet been selected; do not assume redistribution rights beyond applicable GitHub terms.
