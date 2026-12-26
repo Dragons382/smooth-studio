@@ -43,9 +43,13 @@ Optional: enable **Open at login** and **Turn on with the speakers**. Minimizing
 | Smoothness | Dips harsh moments only when they stand out from the rest of the music |
 | Air | Opens the top end |
 | Song balance | Gently corrects recordings that are unusually dull, boomy or thin |
-| Low-volume fullness | Restores bass that ears lose at low volume, following the volume keys |
+| Low-volume fullness | Restores bass and body that ears lose at low volume, following the volume keys. The default gives back 62% (1/1.618) of what the ISO 226 hearing curves suggest |
 
-A 5 ms lookahead and a lookahead peak limiter keep peaks clean. In normal listening Studio raises quiet songs by up to 6 dB and eases very loud masters down, aiming for a quarter of a decibel of average limiting. Total added delay is about 7 ms.
+A 5 ms lookahead and a lookahead peak limiter keep peaks clean. In normal listening Studio raises quiet songs by up to 6 dB and eases very loud masters down, aiming for 0.4 dB of average limiting. Total added delay is about 7 ms.
+
+**Texture** is always on: soft 2nd and 3rd harmonics, the kind tape and tubes add, made separately in three bands so instruments roughen each other less. On two full mixes it sits about 25 dB under the music and shifts no band by more than about 0.1 dB. It is deliberate coloration, so Studio is not a neutral sound even with every slider at zero.
+
+**Band channels** are always on: the music is split into bass, body, clarity and air, for the center and the sides separately. Each channel's quiet moments are lifted and added back to the untouched sound, at most 1 part to 1.618, and a slow trim keeps every channel's share of the mix close to where it was. The splits (200, 847 and 3589 Hz) are 1.618 cubed apart. The approach is modeled on how Dolby A noise reduction encoded tape; the code is independent, and Smooth Studio is not affiliated with Dolby.
 
 Measured offline at matched loudness, on two full mixes at -10 to -12 LUFS: the Classic peak limiter was active 54 to 80% of the time and the Studio limiter 6 to 7%. In normal listening Studio trades some of that margin for level, so its limiter works more often but lightly. Studio also changes dynamics on purpose: Fullness lifts quiet moments, and never pulls voices down. These are engineering measurements, not proof that you will prefer it. That is what the blind check is for.
 

@@ -533,10 +533,11 @@ static int selftest(void) {
 }
 // ---------- self-test for the Studio engine and ear tuning ----------
 #define CHECK(ok,...) do{ if(!(ok)){printf("FAIL " __VA_ARGS__);printf("\n");return 40;} }while(0)
+static double testTexture;                                // the other checks look at one stage at a time
 static double toneOut(double rate,const int *p,double hz,double amp,int side,double at){   // level of `at` when playing `hz`
  static Tune2 t;static _Atomic int vol;static Studio2 e;double s=0,c=0;
  for(int i=0;i<P_N;i++)atomic_store(&t.v[i],p[i]);
- studioInit(&e,rate,&t,&vol);
+ studioInit(&e,rate,&t,&vol);e.texture=testTexture;e.channels=0;
  for(int i=0;i<(int)rate*2;i++){double x=amp*sin(2*M_PI*hz*i/rate),l,r;studioRender(&e,x,side?-x:x,&l,&r);if(i>=rate){s+=l*sin(2*M_PI*at*i/rate);c+=l*cos(2*M_PI*at*i/rate);}}
  return 2*hypot(s,c)/rate;
 }
@@ -549,6 +550,21 @@ static int studioSelfTest(void){
  double leak=toneOut(44100,loudBass,220,.3,0,440)/toneOut(44100,loudBass,220,.3,0,220);CHECK(leak<.005,"voice leaks into bass: %.4f",leak);
  double made=toneOut(44100,loudBass,45,.3,0,90)/.3;CHECK(made>.15&&made<.8,"bass harmonic %.3f",made);
  printf("PASS studio: neutral is transparent, bass ignores voices (%.2f%%), 45 Hz note gains a 90 Hz harmonic (%.0f%%)\n",100*leak,100*made);
+ testTexture=TEXTURE;
+ double second=toneOut(44100,flat,440,.2,0,880)/.2,third=toneOut(44100,flat,440,.2,0,1320)/.2,soft=toneOut(44100,flat,440,.002,0,880)/.002;
+ CHECK(second>.02&&second<.15&&third<second,"texture harmonics %.3f %.3f",second,third);
+ CHECK(fabs(20*log10(soft/second))<1,"texture changes with loudness: %.3f %.3f",soft,second);
+ double moved=20*log10(toneOut(44100,flat,440,.2,0,440)/.2);CHECK(fabs(moved)<.5,"texture moves the note itself by %.2f dB",moved);
+ printf("PASS studio: texture adds soft 2nd and 3rd harmonics (%.1f%%, %.1f%%), alike for loud and quiet notes\n",100*second,100*third);
+ // Band channels: they add back up exactly, and lift soft words more than loud ones.
+ {Svf f[3];for(int i=0;i<3;i++){memset(&f[i],0,sizeof f[i]);svfSet(&f[i],K_LP,48000,splitHz[i],.7071,0);}
+  unsigned seed=5;for(int i=0;i<48000;i++){seed=1664525u*seed+1013904223u;double x=seed/2147483648.-1,b[CH];split4(f,x,b);CHECK(fabs(b[0]+b[1]+b[2]+b[3]-x)<1e-12,"channels do not add back up");}
+  static Studio2 e;static Tune2 t;static _Atomic int v;double gap[2];for(int i=0;i<P_N;i++)atomic_store(&t.v[i],flat[i]);
+  for(int on=0;on<2;on++){double p[2]={0};studioInit(&e,48000,&t,&v);if(!on)e.channels=0;
+   for(int i=0;i<48000*14;i++){int soft=(i/24000)&1,at=i%24000;double x=(soft?.03:.3)*sin(2*M_PI*600*i/48000.),l,r;studioRender(&e,x,x,&l,&r);CHECK(l==r,"channels moved the center");if(i>48000*10&&at>12000)p[soft]+=l*l;}
+   gap[on]=db2(p[0])-db2(p[1]);}
+  double lift=gap[0]-gap[1];CHECK(lift>1.5&&lift<4.5,"soft words lifted by %.1f dB",lift);
+  printf("PASS studio: band channels add back up exactly and bring soft words up %.1f dB\n",lift);}
  static Bus2 q;static Tune2 a,b;static _Atomic int vol;static Engine old;
  for(int ri=0;ri<3;ri++){
   double rate=(double[]){44100,48000,96000}[ri];unsigned seed=7;
