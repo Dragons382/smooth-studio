@@ -8,6 +8,7 @@
 #include <unistd.h>
 #include <stdio.h>
 #include <mach/mach_time.h>
+#include <sys/sysctl.h>
 #include "EarTuner.h"
 
 typedef struct { double b0,b1,b2,a1,a2,z1,z2; } Biquad;
@@ -41,6 +42,15 @@ static OSStatus overListener(AudioObjectID id,UInt32 count,const AudioObjectProp
 static AudioObjectID tap=0, aggregate=0, speaker=0;
 static AudioDeviceIOProcID proc=NULL;
 static BOOL started=NO;
+// Small chunks keep voices in step with the picture. The default of 512 frames made the
+// trip through this app about 25 ms long; 128 makes it about 8 ms.
+enum { CHUNK_MIN=128, CHUNK_MAX=512 };
+static UInt32 chunk=CHUNK_MIN;
+static _Atomic int routeTenths;                          // measured trip in tenths of a ms
+static void setChunk(UInt32 n){
+ chunk=n;AudioObjectPropertyAddress a={kAudioDevicePropertyBufferFrameSize,kAudioObjectPropertyScopeGlobal,kAudioObjectPropertyElementMain};
+ if(aggregate)AudioObjectSetPropertyData(aggregate,&a,0,NULL,sizeof n,&n);   // if refused, the default still works
+}
 
 static Biquad makePeak(double rate,double hz,double db,double q) {
   double A=pow(10,db/40), w=2*M_PI*hz/rate, s=sin(w)/(2*q), c=cos(w), a0=1+s/A;
@@ -556,6 +566,11 @@ static int studioSelfTest(void){
  CHECK(fabs(20*log10(soft/second))<1,"texture changes with loudness: %.3f %.3f",soft,second);
  double moved=20*log10(toneOut(44100,flat,440,.2,0,440)/.2);CHECK(fabs(moved)<.5,"texture moves the note itself by %.2f dB",moved);
  printf("PASS studio: texture adds soft 2nd and 3rd harmonics (%.1f%%, %.1f%%), alike for loud and quiet notes\n",100*second,100*third);
+ // Speaker fit: fills the measured hole, drops what the speakers can't play, and is off elsewhere.
+ {testTexture=0;double off=toneOut(44100,flat,580,.1,0,580),lowOff=toneOut(44100,flat,35,.1,0,35);atomic_store(&speakerFit,1);
+  double mid=20*log10(toneOut(44100,flat,580,.1,0,580)/off),low=20*log10(toneOut(44100,flat,35,.1,0,35)/lowOff),top=20*log10(toneOut(44100,flat,3000,.1,0,3000)/.1);atomic_store(&speakerFit,0);testTexture=TEXTURE;
+  CHECK(fabs(mid-fitDb)<.1&&low<-2&&fabs(top)<.3,"speaker fit %.2f %.2f %.2f dB",mid,low,top);
+  printf("PASS studio: speaker fit adds %.1f dB at 580 Hz, removes %.1f dB at 35 Hz, leaves 3 kHz alone\n",mid,-low);}
  // Band channels: they add back up exactly, and lift soft words more than loud ones.
  {Svf f[3];for(int i=0;i<3;i++){memset(&f[i],0,sizeof f[i]);svfSet(&f[i],K_LP,48000,splitHz[i],.7071,0);}
   unsigned seed=5;for(int i=0;i<48000;i++){seed=1664525u*seed+1013904223u;double x=seed/2147483648.-1,b[CH];split4(f,x,b);CHECK(fabs(b[0]+b[1]+b[2]+b[3]-x)<1e-12,"channels do not add back up");}
@@ -661,6 +676,8 @@ static OSStatus io(AudioObjectID dev,const AudioTimeStamp *now,const AudioBuffer
   atomic_store(&e->fault,1);return noErr;
  }
  BOOL audible=NO;
+ if(it&&ot&&(it->mFlags&ot->mFlags&kAudioTimeStampHostTimeValid)&&ot->mHostTime>it->mHostTime)
+  atomic_store_explicit(&routeTenths,(int)lround((ot->mHostTime-it->mHostTime)*clockNanos/1e5),memory_order_relaxed);
  if(it&&(it->mFlags&kAudioTimeStampSampleTimeValid)){
    if(sampleKnown&&fabs(it->mSampleTime-expectedSample)>1.)atomic_fetch_add_explicit(&sampleGaps,1,memory_order_relaxed);
    expectedSample=it->mSampleTime+a.n; sampleKnown=YES;
@@ -754,6 +771,7 @@ static NSString *startAudio(void){
  mach_timebase_info_data_t tb;mach_timebase_info(&tb);clockNanos=(double)tb.numer/tb.denom;
  sampleKnown=NO;atomic_store(&maxBudgetPermille,0);atomic_store(&deadlineMiss,0);atomic_store(&sampleGaps,0);atomic_store(&deviceOverloads,0);
  overloadListener=AudioObjectAddPropertyListener(aggregate,&overloadAddr,overListener,NULL)==noErr;
+ setChunk(CHUNK_MIN);
  err=AudioDeviceCreateIOProcID(aggregate,io,&tuner,&proc);
  if(err||!proc){stopAudio();return [NSString stringWithFormat:@"Audio callback failed (%d).",(int)err];}
  err=AudioDeviceStart(aggregate,proc);
@@ -899,6 +917,8 @@ static NSView *studioCard(NSRect frame,NSView *to){
 
 @interface App : NSObject <NSApplicationDelegate>
 @property NSWindow *window;
+@property int settle;
+@property double recentFaults;
 @property NSTextField *status,*health,*earTitle,*earText,*loginStatus;
 @property NSButton *autoSwitch,*loginSwitch;
 @property StudioPill *power,*cycle,*reset,*undo;
@@ -919,6 +939,8 @@ static NSView *studioCard(NSRect frame,NSView *to){
  b.target=self;b.action=action;b.tag=tag;b.keyEquivalent=key;b.keyEquivalentModifierMask=0;[b setAccessibilityLabel:title];[v addSubview:b];return b;
 }
 - (void)applicationDidFinishLaunching:(NSNotification*)n {
+ char model[64]="";size_t size=sizeof model;sysctlbyname("hw.model",model,&size,NULL,0);
+ atomic_store(&speakerFit,!strcmp(model,"Mac17,8"));
  const CGFloat W=660,H=786;
  self.window=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,W,H) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
  self.window.releasedWhenClosed=NO;self.window.title=@"Smooth Studio";
@@ -1159,7 +1181,13 @@ static NSView *studioCard(NSRect frame,NSView *to){
  readVolume(speaker);[self arm];
  unsigned int g=atomic_load(&sampleGaps),m=atomic_load(&deadlineMiss),o=atomic_load(&deviceOverloads);
  BOOL burst=(g-self.prevGaps>=3||m-self.prevMisses>=3||o-self.prevOverloads>=3);
+ unsigned int fresh=(g-self.prevGaps)+(m-self.prevMisses)+(o-self.prevOverloads);
  self.prevGaps=g;self.prevMisses=m;self.prevOverloads=o;
+ // Three faults within about half a minute mean this Mac needs bigger chunks right now:
+ // a little more delay, no crackle. Only at the largest size does a burst mean trouble.
+ if(self.settle>0){self.settle--;fresh=0;burst=NO;}
+ self.recentFaults=fmin(6,self.recentFaults*.97+fresh);
+ if(self.recentFaults>=2.5&&chunk<CHUNK_MAX){setChunk(chunk*2);self.recentFaults=0;self.settle=4;burst=NO;}
  // Isolated discontinuities over hours do not permanently disable a healthy
  // session; a cluster of recent faults still immediately restores direct audio.
  if(burst){[self stopped:@"Audio timing problem, so the original sound is back. Click Start to retry."];return;}
@@ -1179,7 +1207,7 @@ static NSView *studioCard(NSRect frame,NSView *to){
  }
  if(self.cycle.lit&&++self.cycleTicks>=8){self.cycleTicks=0;[self hear:(atomic_load(&bus.active)+1)%3];}
  self.curve.live=YES;self.curve.needsDisplay=YES;
- self.health.stringValue=[NSString stringWithFormat:@"Peak load %.1f%%  ·  dropouts %u  ·  Studio level %+.1f dB  ·  speaker volume %.0f dB",atomic_load(&maxBudgetPermille)/10.,m+g,atomic_load(&bus.matched)?bus.easeDb:bus.driveDb,atomic_load(&volumeTenths)/10.];
+ self.health.stringValue=[NSString stringWithFormat:@"Peak load %.1f%%  ·  dropouts %u  ·  Studio level %+.1f dB  ·  speaker volume %.0f dB  ·  delay %.0f ms",atomic_load(&maxBudgetPermille)/10.,m+g,atomic_load(&bus.matched)?bus.easeDb:bus.driveDb,atomic_load(&volumeTenths)/10.,atomic_load(&routeTenths)/10.+7];
 }
 - (void)applicationWillTerminate:(NSNotification*)notice{stopAudio();}
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)sender{return NO;}
