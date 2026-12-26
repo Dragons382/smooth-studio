@@ -79,6 +79,32 @@ bash test.sh
 
 The reference CSVs are in [tests/](tests/). The installer also runs the built-in DSP self-test.
 
+## Studio 2.0 benchmark (both speaker-fit modes)
+
+This second, offline benchmark runs the actual playback bus in matched-comparison mode at a simulated output volume of -25 dB. It evaluates the same 64 deterministic eight-tone fixtures through Classic, Studio with generic speaker settings, and Studio with the Mac17,8 fit enabled: 192 engine/case measurements across two seeds, four categories and 44.1/48 kHz. Defaults are taken from the app; six seconds of settling precede each one-second measurement. The input is synthetic and contains no recordings.
+
+| Category (16 cases each) | Classic | Studio generic | Studio Mac17,8 fit |
+|---|---:|---:|---:|
+| Upper center vocal detail | +1.05 dB | +1.56 dB | +0.99 dB |
+| Lower center vocal detail | +0.78 dB | +0.62 dB | +0.54 dB |
+| Wide stereo detail | +2.89 dB | +2.18 dB | +1.51 dB |
+| Same-side detail | +1.43 dB | +2.45 dB | +1.79 dB |
+| **All cases (median)** | **+1.26 dB** | **+1.68 dB** | **+1.13 dB** |
+| Positive cases | 64/64 | 64/64 | 64/64 |
+| Maximum output sample peak | 0.867608 | 0.970000 | 0.970000 |
+
+Each dB value is the median change in the designated target-tone energy relative to original input after matching total digital RMS. The CSV also records target-to-mask energy ratio, raw RMS and approximate K-weighted level change, maximum actual sample peak (over all seven seconds), and limiting during the final second. No non-finite samples or output peaks above the 0.9701 test tolerance occurred.
+
+The generic Studio engine improves this specific median proxy versus Classic; the Mac17,8 digital correction trades some measured target emphasis for its intended speaker-response compensation. This is not an acoustic frequency-response measurement, a true-peak audit, a full BS.1770 loudness measurement, or evidence of universally better sound. The stationary fixtures do not measure real-music dynamics or long-term adaptation. A volume-matched, preferably blind listening test remains the way to compare sound preference, and calibrated microphones are needed to verify acoustic improvements.
+
+Run the full self-test and both benchmarks with `bash test.sh`, or reproduce Studio's CSVs separately:
+
+```bash
+bash tests/studio-benchmark.sh
+```
+
+The standalone command writes reports under `build/studio-benchmark/` (or an explicit output directory supplied as its first argument). Reference results: [seed 20261225](tests/studio-seed-20261225.csv), [seed 984731](tests/studio-seed-984731.csv). The new benchmark fails on non-finite samples, ceiling violations, or incomplete case coverage, not on subjective preference or on a negative clarity-proxy value.
+
 ## Compatibility and privacy
 
 - Locally compiled app, no paid subscription, server, third-party DSP package, or Developer ID needed for the source build.
@@ -88,4 +114,4 @@ The reference CSVs are in [tests/](tests/). The installer also runs the built-in
 
 ## Project status
 
-Experimental release 2.0. Contributions, reproducible tests, and listening reports are welcome. A source distribution license has not yet been selected; do not assume redistribution rights beyond applicable GitHub terms.
+Experimental release 2.0. Contributions, reproducible tests, and listening reports are welcome. The software is available under the [Apache License 2.0](LICENSE). Apple and other third-party trademarks are not licensed by this project.
