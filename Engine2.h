@@ -51,6 +51,9 @@ static double clamp2(double x,double lo,double hi){return x<lo?lo:x>hi?hi:x;}
 static double ramp2(double x,double lo,double hi){x=clamp2((x-lo)/(hi-lo),0,1);return x*x*(3-2*x);}
 static double db2(double power){return 10*log10(power+1e-14);}
 
+// Splits into channels that add back up to exactly the input.
+static inline void split4(Svf *f,double x,double *b){for(int i=0;i<3;i++){b[i]=svf(&f[i],x);x-=b[i];}b[3]=x;}
+
 // ---------- the sound ----------
 enum { T_LOW, T_BODY, T_BRIDGE, T_PRES, T_HIGH, T_BANDS };
 static const double toneHz[T_BANDS]={105,220,900,3000,8500}, toneQ[T_BANDS]={.7,.6,.7,.5,.7};
@@ -60,6 +63,20 @@ static const double typical[T_BANDS]={0,-3.3,-6.6,-10.2,-15};
 static const double harshHz[2]={3600,7400};
 // Peak level relative to the 800 Hz band that ordinary full mixes reach (measured on ten).
 static const double harshNormal[2]={3.5,1.5};
+// How much each range fades to the ear, beyond the midrange, for every dB the volume goes
+// down (from the ISO 226 equal-loudness exponents: 100 Hz, 200 Hz, 8 kHz).
+static const double fadeLow=.32, fadeBody=.21, fadeHigh=.08;
+#define GIVEBACK (1/1.6180339887)                         // share restored at the default setting
+// Channels: bass, body, clarity and air, for the center and the sides separately. The
+// splits are 1.618^3 apart.
+#define CHANNELS (1/1.6180339887)                         // lifted copy : untouched sound = 1 : 1.618 at most
+enum { CH = 4 };
+static const double splitHz[CH-1]={200,847,3589};
+enum { TEX_BANDS = 3 };
+static const double texHz[TEX_BANDS]={300,750,1900};
+#ifndef TEXTURE
+#define TEXTURE .8                                        // always on; chosen by measuring real mixes
+#endif
 
 typedef struct {
   double rate, p[P_N]; Tune2 *tune; _Atomic int *volumeDb; int count;
@@ -68,6 +85,9 @@ typedef struct {
   double longPower[T_BANDS], warm, adaptDb[T_BANDS], shortPower[T_BANDS], fillDb[T_BANDS], mudDb, usual[T_BANDS]; Ahead2 wait;
   double harshPower[2], refPower, calmDb[2], total;
   Svf bassLP[2], bassHP, bassOut; double bassEnv, bassAtt, bassRel, bassDrive;
+  Svf texIn[2][TEX_BANDS], texOut[2][TEX_BANDS][2], texTop[2]; double texEnv[2][TEX_BANDS], aTexUp, aTexDown, texture;
+  Svf chIn[2][CH-1], chOut[2][CH-1]; double channels, chShort[2][CH], chUsual[2][CH];
+  double chLift[2][CH], chNow[2][CH], chTrim[2][CH], chDry[2][CH], chWet[2][CH], aGlide;
   double xbuf[X2_MAX]; int xpos; double xHP, xLP, xHPa, xLPa, xg, xDelay;
   double midPower, sidePower, widthTrim, quiet;
   double aLong, aHit, aShort, aUsual, aFillUp, aFillDown, aFast, aRel, aRef, aTotal, aKnob, aSlow, aWidth;
@@ -90,13 +110,13 @@ static void studioControl(Studio2 *e){
   }
   // Ears lose bass (and a little treble) as volume drops. Follow the volume keys.
   e->quiet+=e->aKnob*(fmax(0,-atomic_load_explicit(e->volumeDb,memory_order_relaxed)/10.-8)-e->quiet);
-  double quiet=e->quiet*p[P_NIGHT];
+  double quiet=e->quiet*p[P_NIGHT], back=2*GIVEBACK*quiet;
   double room=1-ramp2(e->bassEnv,.25,.8);                 // back off before the woofers run out
   double full=p[P_FULL], voice=p[P_VOICE], width=p[P_WIDTH];
   double m[T_BANDS]={
-    (6*full+fmin(6,.22*quiet))*room+2.6*warm, 5.2*full+.6*warm, 2.8*voice,
-    11*voice-.5*warm, 7*p[P_AIR]+fmin(2,.06*quiet)-2.4*warm };
-  double s[T_BANDS]={ m[T_LOW], 2*full+.6*warm, voice+2.5*width,
+    (6*full+fmin(7,fadeLow*back))*room+2.6*warm, 5.2*full+.6*warm+fmin(5,fadeBody*back), 2.8*voice,
+    11*voice-.5*warm, 7*p[P_AIR]+fmin(2,fadeHigh*back)-2.4*warm };
+  double s[T_BANDS]={ m[T_LOW], 2*full+.6*warm+fmin(5,fadeBody*back), voice+2.5*width,
     5*voice+7.5*width-.5*warm, m[T_HIGH]+5*width };
   // A small dip in the boxy range. Deeper cuts measured cleaner but thinned out voices.
   e->mudDb=-.2*(full+voice);
@@ -119,6 +139,22 @@ static void studioControl(Studio2 *e){
     svfSet(&e->tone[0][i],kind,rate,toneHz[i],toneQ[i],m[i]+a);
     svfSet(&e->tone[1][i],kind,rate,toneHz[i],toneQ[i],s[i]+a);
   }
+  // Each channel's quiet moments are lifted on their own, so a loud guitar at the side no
+  // longer hides a soft word in the center. A slow trim then returns every channel to
+  // its share of the mix: detail changes, the tone and width do not.
+  double common=0,weight=0;
+  for(int c=0;c<2;c++)for(int i=0;i<CH;i++){
+    double now=e->chShort[c][i],*u=&e->chUsual[c][i];
+    *u+=(e->warm<1?4:1)*e->aUsual*(e->total>3e-6?now-*u:0);
+    double want=e->total>3e-6&&e->warm>.3?e->channels/(1+2*now/(*u+1e-12))*now/(now+1e-8):0;
+    e->chLift[c][i]+=(want<e->chLift[c][i]?e->aFillDown:e->aFillUp)*(want-e->chLift[c][i]);
+    common+=e->chWet[c][i]; weight+=e->chDry[c][i];
+  }
+  common=weight>1e-9?common/weight:1;
+  for(int c=0;c<2;c++)for(int i=0;i<CH;i++){
+    double own=e->chDry[c][i]>1e-9?e->chWet[c][i]/e->chDry[c][i]:common;
+    e->chTrim[c][i]+=e->aSlow*(clamp2(sqrt(common/own),.7,1.4)-e->chTrim[c][i]);
+  }
   // Smoothness: catch harsh moments (biting guitars, "sss") relative to the rest of the
   // music, so it is just as active on quiet songs and does nothing on mellow ones.
   double sm=p[P_SMOOTH];
@@ -134,17 +170,25 @@ static void studioControl(Studio2 *e){
   e->bassDrive=1.1*full*(.45+.55*room);
 }
 static void studioInit(Studio2 *e,double rate,Tune2 *tune,_Atomic int *volumeDb){
-  memset(e,0,sizeof *e); e->rate=rate; e->tune=tune; e->volumeDb=volumeDb; e->widthTrim=1; aheadInit(&e->wait,rate);
+  memset(e,0,sizeof *e); e->rate=rate; e->tune=tune; e->volumeDb=volumeDb; e->widthTrim=1; e->texture=TEXTURE; aheadInit(&e->wait,rate);
   double block=rate/S2_BLOCK;
   e->aLong=ema(6,rate); e->aHit=ema(.0015,rate); e->aShort=ema(.06,rate); e->aUsual=ema(5,block); e->aFillUp=ema(.05,block); e->aFillDown=ema(.002,block); e->aFast=ema(.004,rate); e->aRel=ema(.09,rate); e->aRef=ema(.15,rate);
   e->aTotal=ema(.1,rate); e->aWidth=ema(2,rate); e->aKnob=ema(.05,block); e->aSlow=ema(1.5,block);
-  e->bassAtt=ema(.003,rate); e->bassRel=ema(.07,rate);
+  e->bassAtt=ema(.003,rate); e->bassRel=ema(.07,rate); e->aTexUp=ema(.002,rate); e->aTexDown=ema(.06,rate);
   for(int c=0;c<2;c++){
     svfSet(&e->rumble[c],K_HP,rate,30,.7,0);
     for(int i=0;i<T_BANDS;i++)svfSet(&e->detect[c][i],K_BP,rate,detectHz[i],1.2,0);
     for(int i=0;i<2;i++)svfSet(&e->detectHarsh[c][i],K_BP,rate,harshHz[i],1.2,0);
     svfSet(&e->bassLP[c],K_LP,rate,95,.7071,0);           // two in series: 24 dB per octave
+    for(int i=0;i<TEX_BANDS;i++){
+      svfSet(&e->texIn[c][i],K_BP,rate,texHz[i],.9,0);
+      for(int j=0;j<2;j++)svfSet(&e->texOut[c][i][j],K_HP,rate,1.1*texHz[i],.7071,0);
+    }
+    for(int i=0;i<CH-1;i++){svfSet(&e->chIn[c][i],K_LP,rate,splitHz[i],.7071,0);e->chOut[c][i]=e->chIn[c][i];}
+    for(int i=0;i<CH;i++)e->chTrim[c][i]=1;
+    svfSet(&e->texTop[c],K_LP,rate,8000,.7071,0);
   }
+  e->channels=CHANNELS; e->aGlide=ema(.001,rate);
   svfSet(&e->bassHP,K_HP,rate,72,.7071,0); svfSet(&e->bassOut,K_LP,rate,270,.7071,0);
   // Laptop speakers about 28 cm apart, heard from about 55 cm: each ear hears the
   // far speaker roughly 120 us late. The loop low-pass supplies about half of that, and
@@ -174,6 +218,10 @@ static inline void studioRender(Studio2 *e,double l,double r,double *ol,double *
   }
   if(live){e->midPower+=e->aWidth*(x[0]*x[0]-e->midPower);e->sidePower+=e->aWidth*(x[1]*x[1]-e->sidePower);}
   if(++e->count>=S2_BLOCK){e->count=0;studioControl(e);}
+  for(int c=0;c<2;c++){
+    double b[CH]; split4(e->chIn[c],x[c],b);
+    for(int i=0;i<CH;i++){double w=b[i]*b[i],*p=&e->chShort[c][i];*p+=(w>*p?e->aHit:e->aShort)*(w-*p);}
+  }
   ahead(&e->wait,&x[0],&x[1]);
 
   // Bass: rebuild the 2nd and 3rd harmonics of notes too low for small speakers. The
@@ -187,9 +235,34 @@ static inline void studioRender(Studio2 *e,double l,double r,double *ol,double *
   for(int c=0;c<2;c++){
     x[c]=svf(&e->mud[c],svf(&e->rumble[c],x[c]));
     for(int i=0;i<T_BANDS;i++)x[c]=svf(&e->tone[c][i],x[c]);
-    for(int i=0;i<2;i++)x[c]=svf(&e->calm[c][i],x[c]);
   }
+  // Texture: soft 2nd and 3rd harmonics, the richness of tape and tubes. Each band makes
+  // its own, so a bass line never roughens a voice; the high-pass drops the low rumble
+  // that chords would otherwise create. The shape follows pitch rather than loudness.
+  double t[2]={x[0]+x[1],x[0]-x[1]};
+  for(int c=0;c<2;c++){
+    double sum=0;
+    for(int i=0;i<TEX_BANDS;i++){
+      double y=svf(&e->texIn[c][i],t[c]),ay=fabs(y),*v=&e->texEnv[c][i];
+      *v+=(ay>*v?e->aTexUp:e->aTexDown)*(ay-*v);
+      double w=clamp2(y/(1.15**v+1e-5),-1,1);
+      sum+=svf(&e->texOut[c][i][1],svf(&e->texOut[c][i][0],*v*(.17*(2*w*w-1)+.07*(4*w*w*w-3*w))));
+    }
+    t[c]=svf(&e->texTop[c],sum)*e->texture;
+  }
+  x[0]+=.5*(t[0]+t[1]); x[1]+=.5*(t[0]-t[1]);
+  for(int c=0;c<2;c++)for(int i=0;i<2;i++)x[c]=svf(&e->calm[c][i],x[c]);
   x[0]+=h;
+  if(e->channels>0)for(int c=0;c<2;c++){
+    double b[CH],sum=0; split4(e->chOut[c],x[c],b);
+    for(int i=0;i<CH;i++){
+      double *g=&e->chNow[c][i],y; *g+=e->aGlide*((1+e->chLift[c][i])*e->chTrim[c][i]-1-*g);
+      y=b[i]*(1+e->chLift[c][i]);
+      if(live){e->chDry[c][i]+=e->aLong*(b[i]*b[i]-e->chDry[c][i]);e->chWet[c][i]+=e->aLong*(y*y-e->chWet[c][i]);}
+      sum+=*g*b[i];
+    }
+    x[c]+=sum;                                            // recombine with the untouched sound
+  }
   // Width: cancel the sound that leaks from each speaker to the opposite ear. In
   // mid/side form that is a short recursive echo on the side channel; the center,
   // and so every lead vocal, passes through untouched.
@@ -209,7 +282,7 @@ typedef struct {
 static void limInit(Limiter2 *q,double rate){
   memset(q,0,sizeof *q); q->D=(int)lround(.002*rate); if(q->D>L2_MAX-2)q->D=L2_MAX-2;
   q->B=q->D-3; q->sum=q->B; for(int i=0;i<L2_MAX;i++)q->box[i]=1;
-  q->rel=q->gain=1; q->release=ema(.18,rate); q->ceiling=.97; q->aAvg=ema(1.5,rate);
+  q->rel=q->gain=1; q->release=ema(.08,rate); q->ceiling=.97; q->aAvg=ema(1.5,rate);
 }
 static inline double limHalf(double *h,double x){         // value halfway between samples
   memmove(h,h+1,7*sizeof *h); h[7]=x;
@@ -288,9 +361,9 @@ static inline void busRender(Bus2 *q,double l,double r,double *ol,double *orr){
   }
   // Loud masters leave no room for any boost. Rather than squash them, ease the level
   // down slowly: all slots together while comparing, otherwise just enough that the
-  // limiter only touches the odd peak.
+  // limiter stays gentle: .4 dB on average, and it lets go quickly after each peak.
   if(++q->count>=S2_BLOCK){
-    double dt=S2_BLOCK/q->rate, allow=matched?.12:.24; q->count=0;
+    double dt=S2_BLOCK/q->rate, allow=matched?.12:.4; q->count=0;
     double *db=matched?&q->easeDb:&q->driveDb;
     *db=clamp2(*db+dt*(worst>allow?-2.5*fmin(worst-allow,1.5):matched?.04:.25*fmin(1,(allow-worst)/.15)),-7,matched?0:6);
   }
