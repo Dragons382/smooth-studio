@@ -78,9 +78,15 @@ static const double texHz[TEX_BANDS]={300,750,1900};
 #define TEXTURE .8                                        // always on; chosen by measuring real mixes
 #endif
 
+// Speaker fit: corrections measured on one Mac model with test sweeps and its own
+// microphone, so they are used on that model only. Its speakers were about 4 dB weak
+// around 400 to 800 Hz, and below about 70 Hz gave more distortion than bass.
+static _Atomic int speakerFit;
+static const double fitHz=580, fitDb=4/1.6180339887, fitLowHz=42;
+
 typedef struct {
   double rate, p[P_N]; Tune2 *tune; _Atomic int *volumeDb; int count;
-  Svf rumble[2], tone[2][T_BANDS], calm[2][2], mud[2];
+  Svf fit[2]; Svf rumble[2], tone[2][T_BANDS], calm[2][2], mud[2];
   Svf detect[2][T_BANDS], detectHarsh[2][2];
   double longPower[T_BANDS], warm, adaptDb[T_BANDS], shortPower[T_BANDS], fillDb[T_BANDS], mudDb, usual[T_BANDS]; Ahead2 wait;
   double harshPower[2], refPower, calmDb[2], total;
@@ -176,7 +182,8 @@ static void studioInit(Studio2 *e,double rate,Tune2 *tune,_Atomic int *volumeDb)
   e->aTotal=ema(.1,rate); e->aWidth=ema(2,rate); e->aKnob=ema(.05,block); e->aSlow=ema(1.5,block);
   e->bassAtt=ema(.003,rate); e->bassRel=ema(.07,rate); e->aTexUp=ema(.002,rate); e->aTexDown=ema(.06,rate);
   for(int c=0;c<2;c++){
-    svfSet(&e->rumble[c],K_HP,rate,30,.7,0);
+    int fitted=atomic_load(&speakerFit); svfSet(&e->rumble[c],K_HP,rate,fitted?fitLowHz:30,.7,0);
+    svfSet(&e->fit[c],K_BELL,rate,fitHz,.8,fitted?fitDb:0);
     for(int i=0;i<T_BANDS;i++)svfSet(&e->detect[c][i],K_BP,rate,detectHz[i],1.2,0);
     for(int i=0;i<2;i++)svfSet(&e->detectHarsh[c][i],K_BP,rate,harshHz[i],1.2,0);
     svfSet(&e->bassLP[c],K_LP,rate,95,.7071,0);           // two in series: 24 dB per octave
@@ -233,7 +240,7 @@ static inline void studioRender(Studio2 *e,double l,double r,double *ol,double *
   h=svf(&e->bassOut,svf(&e->bassHP,h))*e->bassDrive;
 
   for(int c=0;c<2;c++){
-    x[c]=svf(&e->mud[c],svf(&e->rumble[c],x[c]));
+    x[c]=svf(&e->fit[c],svf(&e->mud[c],svf(&e->rumble[c],x[c])));
     for(int i=0;i<T_BANDS;i++)x[c]=svf(&e->tone[c][i],x[c]);
   }
   // Texture: soft 2nd and 3rd harmonics, the richness of tape and tubes. Each band makes

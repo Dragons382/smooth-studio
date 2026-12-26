@@ -8,6 +8,7 @@
 #include <unistd.h>
 #include <stdio.h>
 #include <mach/mach_time.h>
+#include <sys/sysctl.h>
 #include "EarTuner.h"
 
 typedef struct { double b0,b1,b2,a1,a2,z1,z2; } Biquad;
@@ -556,6 +557,11 @@ static int studioSelfTest(void){
  CHECK(fabs(20*log10(soft/second))<1,"texture changes with loudness: %.3f %.3f",soft,second);
  double moved=20*log10(toneOut(44100,flat,440,.2,0,440)/.2);CHECK(fabs(moved)<.5,"texture moves the note itself by %.2f dB",moved);
  printf("PASS studio: texture adds soft 2nd and 3rd harmonics (%.1f%%, %.1f%%), alike for loud and quiet notes\n",100*second,100*third);
+ // Speaker fit: fills the measured hole, drops what the speakers can't play, and is off elsewhere.
+ {testTexture=0;double off=toneOut(44100,flat,580,.1,0,580),lowOff=toneOut(44100,flat,35,.1,0,35);atomic_store(&speakerFit,1);
+  double mid=20*log10(toneOut(44100,flat,580,.1,0,580)/off),low=20*log10(toneOut(44100,flat,35,.1,0,35)/lowOff),top=20*log10(toneOut(44100,flat,3000,.1,0,3000)/.1);atomic_store(&speakerFit,0);testTexture=TEXTURE;
+  CHECK(fabs(mid-fitDb)<.1&&low<-2&&fabs(top)<.3,"speaker fit %.2f %.2f %.2f dB",mid,low,top);
+  printf("PASS studio: speaker fit adds %.1f dB at 580 Hz, removes %.1f dB at 35 Hz, leaves 3 kHz alone\n",mid,-low);}
  // Band channels: they add back up exactly, and lift soft words more than loud ones.
  {Svf f[3];for(int i=0;i<3;i++){memset(&f[i],0,sizeof f[i]);svfSet(&f[i],K_LP,48000,splitHz[i],.7071,0);}
   unsigned seed=5;for(int i=0;i<48000;i++){seed=1664525u*seed+1013904223u;double x=seed/2147483648.-1,b[CH];split4(f,x,b);CHECK(fabs(b[0]+b[1]+b[2]+b[3]-x)<1e-12,"channels do not add back up");}
@@ -919,6 +925,8 @@ static NSView *studioCard(NSRect frame,NSView *to){
  b.target=self;b.action=action;b.tag=tag;b.keyEquivalent=key;b.keyEquivalentModifierMask=0;[b setAccessibilityLabel:title];[v addSubview:b];return b;
 }
 - (void)applicationDidFinishLaunching:(NSNotification*)n {
+ char model[64]="";size_t size=sizeof model;sysctlbyname("hw.model",model,&size,NULL,0);
+ atomic_store(&speakerFit,!strcmp(model,"Mac17,8"));
  const CGFloat W=660,H=786;
  self.window=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,W,H) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
  self.window.releasedWhenClosed=NO;self.window.title=@"Smooth Studio";
