@@ -45,7 +45,7 @@ Optional: enable **Open at login** and **Turn on with the speakers**. Minimizing
 | Song balance | Gently corrects recordings that are unusually dull, boomy or thin |
 | Low-volume fullness | Restores bass and body that ears lose at low volume, following the volume keys. The default gives back 62% (1/1.618) of what the ISO 226 hearing curves suggest |
 
-A 5 ms lookahead and a lookahead peak limiter keep peaks clean. In normal listening Studio raises quiet songs by up to 6 dB and eases very loud masters down, aiming for 0.4 dB of average limiting. Total added delay is about 7 ms.
+A 5 ms lookahead and a lookahead peak limiter keep peaks clean. In normal listening Studio raises quiet songs by up to 6 dB and eases very loud masters down, aiming for 0.4 dB of average limiting. This adds about 7 ms. The trip through macOS's audio tap adds about 9 ms more (timed end to end with test clicks), so video stays close to in step; if the Mac is too busy for such small chunks, the app moves to bigger ones by itself, up to about 25 ms. The window shows the current delay.
 
 **Texture** is always on: soft 2nd and 3rd harmonics, the kind tape and tubes add, made separately in three bands so instruments roughen each other less. On two full mixes it sits about 25 dB under the music and shifts no band by more than about 0.1 dB. It is deliberate coloration, so Studio is not a neutral sound even with every slider at zero.
 
