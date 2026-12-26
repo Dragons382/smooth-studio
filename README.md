@@ -22,7 +22,7 @@ If the Mac asks for developer tools, run `xcode-select --install` and retry afte
 
 When Smooth Studio opens, click **Start processing**. macOS will ask for System Audio Recording permission on first use. Allow it if you want the app to work. This is separate from microphone and screen capture; Smooth Studio does not require microphone access. The OS controls consent, so some macOS versions or changed app signatures may request permission again. No security settings need to be bypassed.
 
-Optional: enable **Open at login** and **Auto-enable speakers**. Closing the window keeps processing running; **Stop / Restore original** restores Apple's direct sound and disables auto processing. Use Command-Q to quit entirely.
+Optional: enable **Open at login** and **Auto-enable speakers**. Minimizing or closing the window keeps processing running; **Stop / Restore original** restores Apple's direct sound and disables auto processing. Use Command-Q to quit entirely.
 
 ## Listen for yourself
 

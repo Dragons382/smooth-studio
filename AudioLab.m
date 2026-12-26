@@ -774,7 +774,7 @@ static NSButton *studioToggle(NSString *title,id target,SEL action){
 @end
 @implementation App
 - (void)applicationDidFinishLaunching:(NSNotification*)n {
- self.window=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,640,610) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
+ self.window=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,640,610) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
  self.window.releasedWhenClosed=NO;self.window.title=@"Smooth Studio"; [self.window center];
  self.window.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
  self.window.backgroundColor=[NSColor colorWithSRGBRed:.055 green:.056 blue:.09 alpha:1.];
@@ -963,14 +963,14 @@ static NSButton *studioToggle(NSString *title,id target,SEL action){
 }
 - (void)applicationWillTerminate:(NSNotification*)notice{stopAudio();}
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)sender{return NO;}
-- (BOOL)applicationShouldHandleReopen:(NSApplication*)sender hasVisibleWindows:(BOOL)flag{[self.window makeKeyAndOrderFront:nil];return YES;}
+- (BOOL)applicationShouldHandleReopen:(NSApplication*)sender hasVisibleWindows:(BOOL)flag{if(self.window.isMiniaturized)[self.window deminiaturize:nil];[self.window makeKeyAndOrderFront:nil];return YES;}
 @end
 int main(int argc,const char **argv){
  if(argc==2&&!strcmp(argv[1],"--self-test"))return selftest();
  @autoreleasepool{
   NSApplication *a=[NSApplication sharedApplication];a.activationPolicy=NSApplicationActivationPolicyRegular;
   NSMenu *bar=[NSMenu new];NSMenuItem *appItem=[NSMenuItem new];[bar addItem:appItem];
-  NSMenu *appMenu=[NSMenu new];[appMenu addItemWithTitle:@"Quit Smooth Studio" action:@selector(terminate:) keyEquivalent:@"q"];appItem.submenu=appMenu;a.mainMenu=bar;
+  NSMenu *appMenu=[NSMenu new];[appMenu addItemWithTitle:@"Quit Smooth Studio" action:@selector(terminate:) keyEquivalent:@"q"];appItem.submenu=appMenu; NSMenuItem *winItem=[NSMenuItem new];[bar addItem:winItem];NSMenu *winMenu=[[NSMenu alloc]initWithTitle:@"Window"];[winMenu addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"];winItem.submenu=winMenu; a.windowsMenu=winMenu;a.mainMenu=bar;
   App *delegate=[App new];a.delegate=delegate;[a run];
  }return 0;
 }
